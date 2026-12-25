@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Listly",
-  "version": "0.3.1",
-  "description": "Hides duplicate property listings on Myhome.ge by comparing their photos.",
+  "version": "0.4.7",
+  "description": "Hides duplicate property listings on Myhome.ge and SS.ge by comparing their photos.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -16,13 +16,22 @@
     }
   },
   "permissions": [],
-  "host_permissions": ["https://static-api-statements.tnet.ge/*"],
+  "host_permissions": [
+    "https://static-api-statements.tnet.ge/*",
+    "https://static.ss.ge/*"
+  ],
   "background": {
     "service_worker": "background.js"
   },
   "content_scripts": [
     {
-      "matches": ["https://www.myhome.ge/*", "https://myhome.ge/*"],
+      "matches": [
+        "https://www.myhome.ge/*",
+        "https://myhome.ge/*",
+        "https://home.ss.ge/*",
+        "https://ss.ge/*",
+        "https://www.ss.ge/*"
+      ],
       "js": ["content.js"],
       "run_at": "document_idle"
     }

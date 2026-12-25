@@ -1,5 +1,5 @@
 const imageCache = new Map();
-const allowedHost = "static-api-statements.tnet.ge";
+const allowedHosts = new Set(["static-api-statements.tnet.ge", "static.ss.ge"]);
 const maxImageBytes = 2 * 1024 * 1024;
 
 function toBase64(bytes) {
@@ -12,13 +12,15 @@ function toBase64(bytes) {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message?.type !== "myhome-fetch-image") return;
+  if (message?.type !== "listly-fetch-image") return;
 
   let url;
   try {
     url = new URL(message.url);
-    if (url.protocol !== "https:" || url.hostname !== allowedHost || !url.pathname.includes("/statements/")) {
-      throw new Error("Image URL is outside the allowed Myhome image host");
+    const isMyhomeImage = url.hostname === "static-api-statements.tnet.ge" && url.pathname.includes("/statements/");
+    const isSsImage = url.hostname === "static.ss.ge" && /^\/\d{8}\//.test(url.pathname);
+    if (url.protocol !== "https:" || !allowedHosts.has(url.hostname) || !(isMyhomeImage || isSsImage)) {
+      throw new Error("Image URL is outside Listly's allowed listing image hosts");
     }
   } catch (error) {
     sendResponse({ ok: false, error: error.message });

@@ -1,12 +1,14 @@
 (() => {
-  const hiddenClass = "myhome-unique-results-hidden";
-  const logPrefix = "[Myhome deduper]";
+  const hiddenClass = "listly-duplicate-hidden";
+  const logPrefix = "[Listly]";
+  const isSsPage = /(^|\.)ss\.ge$/i.test(location.hostname);
   const idPattern = /(?:^|[-/])(\d{6,})(?:[-/]|$)/;
   const dctCos = Array.from({ length: 8 }, (_, frequency) =>
     Array.from({ length: 32 }, (_, position) => Math.cos(((2 * position + 1) * frequency * Math.PI) / 64))
   );
   const imageHashes = new Map();
   let lastLoggedSnapshot = null;
+  let lastSsImageSnapshot = null;
   let scanVersion = 0;
   let scheduled = false;
 
@@ -24,6 +26,14 @@
   }
 
   function extractListingDetails(card) {
+    if (isSsPage) {
+      const address = normalizedText(card.querySelector('a[href*="/udzravi-qoneba/l?"] p, p[class*="sc-6e54cb25-4"]'));
+      const values = [...card.querySelectorAll('[class*="sc-2aa716a5-17"]')].map(normalizedText);
+      const title = normalizedText(card.querySelector("h2"));
+      const rooms = title.match(/(\d+)\s*(?:ოთახიანი|ოთახი|room)/iu)?.[1] || "";
+      return { address, area: values[0] || "", rooms, bedrooms: values[1] || "", floor: values[2] || "" };
+    }
+
     const address = normalizedText(card.querySelector('[class*="statement-card-street-"]'));
     const values = [...card.querySelectorAll('[class*="facilities-"]')]
       .map(normalizedText)
@@ -57,6 +67,28 @@
   }
 
   function findCard(anchor) {
+    if (isSsPage) {
+      // The grid entry is the unit SS.ge renders for one result. Use it as the
+      // card boundary when it contains exactly one listing ID and its carousel.
+      const ssGridEntry = anchor.closest('#__next main [class*="top-grid-small"] > div > div');
+      if (ssGridEntry) {
+        const entryIds = new Set(
+          [...ssGridEntry.querySelectorAll("a[href]")].map(link => listingId(link.href)).filter(Boolean)
+        );
+        const ownId = listingId(anchor.href);
+        if (ownId) entryIds.add(ownId);
+        if (entryIds.size === 1 && ssGridEntry.querySelector('[class*="sc-9c1f3842-5"] img[src], [class*="sc-9c1f3842-5"] img[data-src]')) {
+          return ssGridEntry;
+        }
+      }
+
+      // Fall back to the site's listing-card component if its grid structure changes.
+      const ssCard = anchor.closest('[class*="sc-2aa716a5-0"]');
+      if (ssCard?.querySelector('[class*="sc-9c1f3842-5"] img[src], [class*="sc-9c1f3842-5"] img[data-src]')) {
+        return ssCard;
+      }
+    }
+
     let node = anchor;
     let best = null;
     for (let depth = 0; node && node !== document.body && depth < 12; depth += 1, node = node.parentElement) {
@@ -69,7 +101,9 @@
       }
       if (ids.size > 1) break;
 
-      const hasStreet = Boolean(node.querySelector('[class*="statement-card-street-"]'));
+      const hasStreet = isSsPage
+        ? Boolean(node.querySelector('a[href*="/udzravi-qoneba/l?"], p[class*="sc-6e54cb25-4"]'))
+        : Boolean(node.querySelector('[class*="statement-card-street-"]'));
       const hasImages = node.querySelectorAll('img[src], img[data-src]').length > 0;
       if (ids.size === 1 && hasStreet && hasImages) best = node;
     }
@@ -77,12 +111,30 @@
   }
 
   function imageUrls(card) {
-    return [...new Set([...card.querySelectorAll("img")]
-      .map(img => img.currentSrc || img.src || img.dataset.src)
+    const ssPhotoStrip = isSsPage ? card.querySelector('[class*="sc-9c1f3842-5"]') : null;
+    const similarCard = isSsPage
+      ? (card.matches('[class*="similar-app-item-"]') ? card : card.querySelector('[class*="similar-app-item-"]'))
+      : null;
+    let images;
+    if (similarCard) {
+      // Similar-app results expose exactly one comparison thumbnail in this block.
+      images = [...similarCard.querySelectorAll('[class*="sc-2aa716a5-24"] img')];
+    } else if (ssPhotoStrip) {
+      // Standard SS.ge results expose the first three carousel thumbnails here.
+      images = [...ssPhotoStrip.querySelectorAll("img")];
+    } else if (isSsPage) {
+      images = [];
+    } else {
+      images = [...card.querySelectorAll("img")];
+    }
+    return [...new Set(images
+      .map(img => img.currentSrc || img.getAttribute("src") || img.dataset.src || img.dataset.lazySrc)
       .filter(src => {
         try {
           const url = new URL(src, location.href);
-          return url.hostname === "static-api-statements.tnet.ge" && /\/statements\//i.test(url.pathname);
+          if (url.hostname === "static-api-statements.tnet.ge") return /\/statements\//i.test(url.pathname);
+          if (url.hostname === "static.ss.ge") return /^\/\d{8}\//.test(url.pathname);
+          return false;
         } catch {
           return false;
         }
@@ -176,7 +228,7 @@
   async function hashImage(url) {
     if (!imageHashes.has(url)) {
       imageHashes.set(url, (async () => {
-        const response = await chrome.runtime.sendMessage({ type: "myhome-fetch-image", url });
+        const response = await chrome.runtime.sendMessage({ type: "listly-fetch-image", url });
         if (!response?.ok || !response.base64) throw new Error(response?.error || "Image fetch failed");
         const binary = atob(response.base64);
         const bytes = new Uint8Array(binary.length);
@@ -201,12 +253,13 @@
   }
 
   function imagesMatch(left, right) {
+    const requiredMatches = isSsPage ? 1 : 2;
     const rightUrls = new Set(right.imageUrls.map(normalizedImageUrl));
     let exactMatches = 0;
     for (const url of left.imageUrls) {
       if (rightUrls.has(normalizedImageUrl(url))) exactMatches += 1;
     }
-    if (exactMatches >= 2) return true;
+    if (exactMatches >= requiredMatches) return true;
 
     const pairs = [];
     left.hashes.forEach((leftVariants, leftIndex) => {
@@ -231,13 +284,14 @@
       usedRight.add(pair.rightIndex);
       matches += 1;
     }
-    if (matches >= 2) return true;
+    if (matches >= requiredMatches) return true;
     return left.hashes.length === 1 && right.hashes.length === 1 && pairs[0]?.distance <= 5;
   }
 
   async function makeListing(anchor, card) {
     const urls = imageUrls(card);
-    const hashes = await Promise.all(urls.map(url => hashImage(url).catch(() => null)));
+    const hashResults = await Promise.all(urls.map(url => hashImage(url).catch(() => null)));
+    const comparedImageUrls = urls.filter((_, index) => hashResults[index] !== null);
     return {
       anchor,
       card,
@@ -246,7 +300,8 @@
       details: extractListingDetails(card),
       price: extractPrice(card),
       imageUrls: urls,
-      hashes: hashes.filter(hash => hash !== null)
+      comparedImageUrls,
+      hashes: hashResults.filter(hash => hash !== null)
     };
   }
 
@@ -267,6 +322,22 @@
       listings.push(...await Promise.all(batch.map(([card, anchor]) => makeListing(anchor, card))));
     }
     if (version !== scanVersion) return;
+
+    if (isSsPage) {
+      const ssImageRows = listings.map(({ id, url, imageUrls, comparedImageUrls }) => ({
+        listingId: id,
+        listingUrl: url,
+        carouselImageUrls: imageUrls,
+        hashedForComparison: comparedImageUrls
+      }));
+      const ssImageSnapshot = JSON.stringify(ssImageRows);
+      if (ssImageSnapshot !== lastSsImageSnapshot) {
+        lastSsImageSnapshot = ssImageSnapshot;
+        console.groupCollapsed(`${logPrefix} SS.ge carousel image URLs (${ssImageRows.length} listings)`);
+        ssImageRows.forEach(row => console.log(row));
+        console.groupEnd();
+      }
+    }
 
     const parents = listings.map((_, index) => index);
     function find(index) {
