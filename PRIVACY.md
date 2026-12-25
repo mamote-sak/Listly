@@ -8,7 +8,7 @@ Listly helps hide duplicate real estate listings on Myhome.ge and SS.ge by compa
 
 While a supported Myhome.ge or SS.ge results page is open, the extension reads listing card URLs, photos, displayed prices, addresses, and apartment details such as area, rooms, bedrooms, and floor. It compares photos using perceptual hashes. The listing information and hashes are processed in the browser and kept in memory while the page or extension service worker is active. The extension does not save them to persistent storage.
 
-The extension also writes a table of visible listing IDs, URLs, prices, addresses, and apartment details to the browser's developer console.
+The extension writes a table of visible listing IDs, URLs, prices, addresses, and apartment details to the browser's developer console. On SS.ge it also logs the listing thumbnail URLs it finds and which thumbnails it successfully hashes for comparison.
 
 ## Image requests
 
