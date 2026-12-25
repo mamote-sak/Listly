@@ -2,7 +2,30 @@
   const normalizeText = node => (node?.innerText || "").replace(/\s+/gu, " ").trim().toLocaleLowerCase();
   const photoStripSelector = '[class*="sc-9c1f3842-5"]';
   const similarCardSelector = '[class*="similar-app-item-"]';
-  const similarImageSelector = '[class*="sc-2aa716a5-24"] img';
+  const similarPhotoContainerSelector = '[class*="sc-2aa716a5-24"], [class*="sc-fa4802c8-24"]';
+
+  function listingIdFromHref(href) {
+    try {
+      return new URL(href, location.href).pathname.match(/(?:^|[-/])(\d{6,})(?:[-/]|$)/)?.[1] || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function listingIdsWithin(node) {
+    const ids = new Set(
+      [...node.querySelectorAll("a[href]")].map(anchor => listingIdFromHref(anchor.href)).filter(Boolean)
+    );
+    const similarCards = [
+      ...(node.matches?.(similarCardSelector) ? [node] : []),
+      ...node.querySelectorAll(similarCardSelector)
+    ];
+    similarCards.forEach(card => {
+      const id = String(card.className).match(/(?:^|\s)similar-app-item-(\d+)(?:\s|$)/)?.[1];
+      if (id) ids.add(id);
+    });
+    return ids;
+  }
 
   function hasStandardCardPhotos(node) {
     return Boolean(node.querySelector(`${photoStripSelector} img[src], ${photoStripSelector} img[data-src]`));
@@ -11,7 +34,8 @@
   globalThis.ListlySiteAdapter = {
     name: "SS.ge",
     requiredPhotoMatches: 1,
-    imageLogTitle: "SS.ge carousel image URLs",
+    cropBottomFraction: 0.1,
+    logFirstImageUrls: true,
 
     extractDetails(card) {
       const address = normalizeText(card.querySelector('a[href*="/udzravi-qoneba/l?"] p, p[class*="sc-6e54cb25-4"]'));
@@ -26,9 +50,7 @@
       // and the standard three-photo carousel.
       const gridEntry = anchor.closest('#__next main [class*="top-grid-small"] > div > div');
       if (gridEntry && hasStandardCardPhotos(gridEntry)) {
-        const ids = new Set(
-          [...gridEntry.querySelectorAll("a[href]")].map(link => listingId(link.href)).filter(Boolean)
-        );
+        const ids = listingIdsWithin(gridEntry);
         const ownId = listingId(anchor.href);
         if (ownId) ids.add(ownId);
         if (ids.size === 1) return gridEntry;
@@ -40,15 +62,18 @@
 
       // Fall back to the standard SS.ge card component if its grid wrapper changes.
       const card = anchor.closest('[class*="sc-2aa716a5-0"]');
-      if (card && hasStandardCardPhotos(card)) return card;
+      if (card && hasStandardCardPhotos(card)) {
+        const ids = listingIdsWithin(card);
+        const ownId = listingId(anchor.href);
+        if (ownId) ids.add(ownId);
+        if (ids.size === 1) return card;
+      }
 
       // Generic fallback handles small markup changes while keeping one-ID card bounds.
       let node = anchor;
       let best = null;
       for (let depth = 0; node && node !== document.body && depth < 12; depth += 1, node = node.parentElement) {
-        const ids = new Set(
-          [...node.querySelectorAll("a[href]")].map(link => listingId(link.href)).filter(Boolean)
-        );
+        const ids = listingIdsWithin(node);
         if (node === anchor) {
           const ownId = listingId(anchor.href);
           if (ownId) ids.add(ownId);
@@ -62,12 +87,45 @@
       return best;
     },
 
+    discoverListings() {
+      return [...document.querySelectorAll(similarCardSelector)].flatMap(card => {
+        const id = card.className.match(/(?:^|\s)similar-app-item-(\d+)(?:\s|$)/)?.[1];
+        if (!id) return [];
+        const link = [...card.querySelectorAll("a[href]")].find(anchor => listingIdFromHref(anchor.href) === id);
+        return [{ card, id, url: link?.href || "" }];
+      });
+    },
+
     imageElements(card) {
       const similarCard = card.matches(similarCardSelector) ? card : card.querySelector(similarCardSelector);
-      if (similarCard) return [...similarCard.querySelectorAll(similarImageSelector)];
+      if (similarCard) {
+        const photoContainer = similarCard.querySelector(similarPhotoContainerSelector);
+        const photo = photoContainer?.querySelector(":scope > img")
+          || [...(photoContainer?.querySelectorAll("img") || [])].find(image => {
+            try {
+              return this.acceptsImageUrl(new URL(image.currentSrc || image.src || image.dataset.src, location.href));
+            } catch {
+              return false;
+            }
+          });
+        return photo ? [photo] : [];
+      }
 
       const photoStrip = card.querySelector(photoStripSelector);
       return photoStrip ? [...photoStrip.querySelectorAll("img")] : [];
+    },
+
+    duplicatePriority(listing) {
+      const isSimilarApp = listing.card.matches(similarCardSelector)
+        || Boolean(listing.card.querySelector(similarCardSelector));
+      if (isSimilarApp) return 0;
+      return listing.imageUrls.length >= 3 ? 1 : 0;
+    },
+
+    hideTarget(card) {
+      const similarCard = card.matches(similarCardSelector) ? card : card.querySelector(similarCardSelector);
+      if (!similarCard) return card;
+      return similarCard.closest('[class*="sc-fa4802c8-30"]') || similarCard;
     },
 
     acceptsImageUrl(url) {

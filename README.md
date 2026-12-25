@@ -1,6 +1,6 @@
 # Listly
 
-A small Chrome/Chromium Manifest V3 extension. It runs locally on Myhome.ge and SS.ge listing pages and compares listing photos using perceptual hashes. For listings with matching photos, it keeps the lower-priced card. Address and apartment fields are logged for visible listings but do not determine duplicates.
+A small Chrome/Chromium Manifest V3 extension. It runs locally on Myhome.ge and SS.ge listing pages and compares listing photos using perceptual hashes. On Myhome.ge, matching listings are resolved in favor of the lower-priced card. On SS.ge, a matching regular card with three photos takes priority over a single-photo similar-app card; within the same card type, the lower-priced card is kept. Address and apartment fields do not determine duplicates.
 
 ## Code layout
 
@@ -22,8 +22,8 @@ Listly reads image URLs from server-rendered listing cards and fetches thumbnail
 
 ## Matching behavior
 
-Image matching compares every listing thumbnail. On SS.ge, standard cards use all three thumbnails in `.sc-9c1f3842-5`; similar-app cards use only the single image in `.sc-2aa716a5-24`. One matching photo is enough to identify an SS.ge duplicate. Myhome.ge still requires two matching photos. Each photo is hashed as a full frame and several overlapping crops. Listings with no readable photos remain visible.
+Image matching compares every listing thumbnail. On SS.ge, standard cards use all three thumbnails in `.sc-9c1f3842-5`; similar-app cards use their single photo from `.sc-2aa716a5-24` or `.sc-fa4802c8-24`. Similar-app entries are also discovered from their `similar-app-item-<id>` class when they have no listing link. One matching photo is enough to identify an SS.ge duplicate. If a duplicate group includes both card types, the standard three-photo card stays visible and the single-photo similar-app card is hidden. Cards of the same type are resolved in favor of the lower price. Before hashing, SS.ge images are cropped to exclude the bottom 10% of the image, where the site watermark may appear. Myhome.ge still requires two matching photos, compares the full image, and keeps the lower-priced duplicate. Each photo is hashed as a full frame and several overlapping crops. Listings with no readable photos remain visible.
 
-The console prints a `[Listly] Visible listings` table with listing ID, URL, price, address, area, rooms, bedrooms, and floor. On SS.ge it also prints the selected and hashed thumbnail URLs for each listing. Duplicate cards are excluded from the visible listings table.
+On SS.ge, the extension logs only the first image URL for each listing, with no labels or listing details. It does not print a visible-listings table.
 
 See [PRIVACY.md](PRIVACY.md) for the extension's privacy policy.

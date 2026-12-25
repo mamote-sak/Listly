@@ -3,13 +3,11 @@
   if (!site) return;
 
   const hiddenClass = "listly-duplicate-hidden";
-  const logPrefix = "[Listly]";
   const idPattern = /(?:^|[-/])(\d{6,})(?:[-/]|$)/;
   const dctCos = Array.from({ length: 8 }, (_, frequency) =>
     Array.from({ length: 32 }, (_, position) => Math.cos(((2 * position + 1) * frequency * Math.PI) / 64))
   );
   const imageHashes = new Map();
-  let lastLoggedSnapshot = null;
   let lastSiteImageSnapshot = null;
   let scanVersion = 0;
   let scheduled = false;
@@ -47,6 +45,13 @@
     return candidate.price.amount < current.price.amount;
   }
 
+  function preferredDuplicateCandidate(candidate, current) {
+    const candidatePriority = site.duplicatePriority?.(candidate) || 0;
+    const currentPriority = site.duplicatePriority?.(current) || 0;
+    if (candidatePriority !== currentPriority) return candidatePriority > currentPriority;
+    return isCheaper(candidate, current);
+  }
+
   function imageUrls(card) {
     return [...new Set(site.imageElements(card)
       .map(image => image.currentSrc || image.src || image.dataset.src || image.dataset.lazySrc)
@@ -72,7 +77,7 @@
     }
   }
 
-  function perceptualHashes(blob) {
+  function perceptualHashes(blob, cropBottomFraction = 0) {
     return new Promise((resolve, reject) => {
       const objectUrl = URL.createObjectURL(blob);
       const image = new Image();
@@ -80,6 +85,7 @@
         try {
           const width = image.naturalWidth;
           const height = image.naturalHeight;
+          const comparisonHeight = height * (1 - cropBottomFraction);
           const crops = [
             [0, 0, 1, 1],
             [0.1, 0.1, 0.8, 0.8],
@@ -95,9 +101,9 @@
             context.drawImage(
               image,
               left * width,
-              top * height,
+              top * comparisonHeight,
               cropWidth * width,
-              cropHeight * height,
+              cropHeight * comparisonHeight,
               0,
               0,
               32,
@@ -153,7 +159,10 @@
         const binary = atob(response.base64);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-        return perceptualHashes(new Blob([bytes], { type: response.contentType || "image/webp" }));
+        return perceptualHashes(
+          new Blob([bytes], { type: response.contentType || "image/webp" }),
+          site.cropBottomFraction || 0
+        );
       })().catch(error => {
         imageHashes.delete(url);
         throw error;
@@ -208,15 +217,16 @@
     return left.hashes.length === 1 && right.hashes.length === 1 && pairs[0]?.distance <= 5;
   }
 
-  async function makeListing(anchor, card) {
+  async function makeListing(entry) {
+    const { card } = entry;
     const urls = imageUrls(card);
     const hashResults = await Promise.all(urls.map(url => hashImage(url).catch(() => null)));
     const comparedImageUrls = urls.filter((_, index) => hashResults[index] !== null);
     return {
-      anchor,
       card,
-      id: listingId(anchor.href),
-      url: anchor.href,
+      hideTarget: site.hideTarget?.(card) || card,
+      id: entry.id,
+      url: entry.url || "",
       details: site.extractDetails(card),
       price: extractPrice(card),
       imageUrls: urls,
@@ -227,37 +237,34 @@
 
   async function scan() {
     const version = ++scanVersion;
-    const anchorsByCard = new Map();
+    const entriesByCard = new Map();
     for (const anchor of document.querySelectorAll("a[href]")) {
       if (!listingId(anchor.href)) continue;
       const card = site.findCard(anchor, listingId);
-      if (card && !anchorsByCard.has(card)) anchorsByCard.set(card, anchor);
-    }
-
-    const anchors = [...anchorsByCard.entries()];
-    const listings = [];
-    const concurrency = 8;
-    for (let offset = 0; offset < anchors.length; offset += concurrency) {
-      const batch = anchors.slice(offset, offset + concurrency);
-      listings.push(...await Promise.all(batch.map(([card, anchor]) => makeListing(anchor, card))));
-    }
-    if (version !== scanVersion) return;
-
-    if (site.imageLogTitle) {
-      const imageRows = listings.map(({ id, url, imageUrls, comparedImageUrls }) => ({
-        listingId: id,
-        listingUrl: url,
-        carouselImageUrls: imageUrls,
-        hashedForComparison: comparedImageUrls
-      }));
-      const imageSnapshot = JSON.stringify(imageRows);
-      if (imageSnapshot !== lastSiteImageSnapshot) {
-        lastSiteImageSnapshot = imageSnapshot;
-        console.groupCollapsed(`${logPrefix} ${site.imageLogTitle} (${imageRows.length} listings)`);
-        imageRows.forEach(row => console.log(row));
-        console.groupEnd();
+      if (card && !entriesByCard.has(card)) {
+        entriesByCard.set(card, { card, id: listingId(anchor.href), url: anchor.href });
       }
     }
+    for (const entry of site.discoverListings?.() || []) {
+      if (entry.card && entry.id && !entriesByCard.has(entry.card)) entriesByCard.set(entry.card, entry);
+    }
+
+    const discoveredEntries = [...entriesByCard.values()];
+    // Some SS.ge similar-app cards are nested inside another rendering of the
+    // same listing. Keep the inner card as the representative so hiding the
+    // outer duplicate cannot also hide its surviving child.
+    const entries = discoveredEntries.filter(entry => !discoveredEntries.some(other =>
+      other !== entry
+      && other.id === entry.id
+      && entry.card.contains(other.card)
+    ));
+    const listings = [];
+    const concurrency = 8;
+    for (let offset = 0; offset < entries.length; offset += concurrency) {
+      const batch = entries.slice(offset, offset + concurrency);
+      listings.push(...await Promise.all(batch.map(makeListing)));
+    }
+    if (version !== scanVersion) return;
 
     const parents = listings.map((_, index) => index);
     function find(index) {
@@ -290,33 +297,32 @@
     for (const indexes of groups.values()) {
       let winnerIndex = indexes[0];
       for (const index of indexes.slice(1)) {
-        if (isCheaper(listings[index], listings[winnerIndex])) winnerIndex = index;
+        if (preferredDuplicateCandidate(listings[index], listings[winnerIndex])) winnerIndex = index;
       }
       visible.push(listings[winnerIndex]);
       indexes.forEach(index => {
-        if (index !== winnerIndex) hidden.add(listings[index].card);
+        if (index !== winnerIndex) hidden.add(listings[index].hideTarget);
       });
     }
-    visible.sort((left, right) => listings.indexOf(left) - listings.indexOf(right));
+
+    const safeHidden = new Set([...hidden].filter(card =>
+      !visible.some(listing => card !== listing.hideTarget && card.contains(listing.hideTarget))
+    ));
 
     document.querySelectorAll(`.${hiddenClass}`).forEach(card => {
-      if (!hidden.has(card)) card.classList.remove(hiddenClass);
+      if (!safeHidden.has(card)) card.classList.remove(hiddenClass);
     });
-    hidden.forEach(card => card.classList.add(hiddenClass));
+    safeHidden.forEach(card => card.classList.add(hiddenClass));
 
-    const rows = visible.map(({ id, url, details, price }) => ({
-      listingId: id,
-      url,
-      price: price ? `${price.amount} ${price.currency}` : "",
-      ...details
-    }));
-    const snapshot = JSON.stringify(rows);
-    if (snapshot !== lastLoggedSnapshot) {
-      lastLoggedSnapshot = snapshot;
-      console.groupCollapsed(`${logPrefix} Visible listings (${rows.length})`);
-      console.table(rows);
-      console.groupEnd();
+    if (site.logFirstImageUrls) {
+      const firstImageUrls = visible.map(({ imageUrls }) => imageUrls[0]).filter(Boolean);
+      const imageSnapshot = JSON.stringify(firstImageUrls);
+      if (imageSnapshot !== lastSiteImageSnapshot) {
+        lastSiteImageSnapshot = imageSnapshot;
+        firstImageUrls.forEach(url => console.log(url));
+      }
     }
+
   }
 
   function scheduleScan() {

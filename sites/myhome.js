@@ -4,7 +4,8 @@
   globalThis.ListlySiteAdapter = {
     name: "Myhome.ge",
     requiredPhotoMatches: 2,
-    imageLogTitle: null,
+    cropBottomFraction: 0,
+    logFirstImageUrls: false,
 
     extractDetails(card) {
       const address = normalizeText(card.querySelector('[class*="statement-card-street-"]'));
