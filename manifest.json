@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Listly",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Hides duplicate property listings on Myhome.ge and SS.ge by comparing their photos.",
   "icons": {
     "16": "icons/icon16.png",

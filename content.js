@@ -21,6 +21,11 @@
     }
   }
 
+  function removeSiteElements() {
+    for (const element of site.elementsToRemove?.() || []) element.remove();
+    site.applyLayoutChanges?.();
+  }
+
   function extractPrice(card) {
     const text = card.innerText || "";
     const match = text.match(/(?:^|\D)(\d[\d\s,.'’]*\d|\d)\s*(₾|ლარი|GEL|\$|USD|€|EUR)|(?:₾|\$|€)\s*(\d[\d\s,.'’]*\d|\d)/iu);
@@ -236,6 +241,7 @@
   }
 
   async function scan() {
+    removeSiteElements();
     const version = ++scanVersion;
     const entriesByCard = new Map();
     for (const anchor of document.querySelectorAll("a[href]")) {

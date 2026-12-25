@@ -42,6 +42,14 @@
 
     acceptsImageUrl(url) {
       return url.hostname === "static-api-statements.tnet.ge" && /\/statements\//i.test(url.pathname);
+    },
+
+    elementsToRemove() {
+      const contentBanners = [...document.querySelectorAll(".contentBanner")].map(banner =>
+        banner.closest("div.order-1.col-span-1") || banner
+      );
+      const footerBanners = [...document.querySelectorAll('.ado-banner[data-title="AdoFooter"]')];
+      return [...new Set([...contentBanners, ...footerBanners])];
     }
   };
 })();
