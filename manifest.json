@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Myhome duplicate filter",
-  "version": "0.2.0",
-  "description": "Hides duplicate Myhome.ge listings by comparing their photos, including cropped or watermarked versions.",
+  "name": "Listly",
+  "version": "0.3.1",
+  "description": "Hides duplicate property listings on Myhome.ge by comparing their photos.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

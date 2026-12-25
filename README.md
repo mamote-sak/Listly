@@ -1,4 +1,4 @@
-# Myhome duplicate filter
+# Listly
 
 A small Chrome/Chromium Manifest V3 extension. It runs locally on Myhome.ge pages and compares listing photos using perceptual hashes. For listings with matching photos, it keeps the lower-priced card. Address and apartment fields are logged for visible listings but do not determine duplicates.
 
