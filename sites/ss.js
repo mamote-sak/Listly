@@ -135,11 +135,17 @@
     },
 
     applyLayoutChanges() {
+      const urgentBlocks = [...document.querySelectorAll(".urgent-block")];
+      const asideExists = document.querySelector("aside, .aside, #aside");
+      if (asideExists) {
+        urgentBlocks.forEach(block => block.remove());
+        return;
+      }
+
       const results = document.querySelector(
         '#__next > div > main > div.sc-b6848278-0.sc-cffb960a-0.bHUAuV.dwqvaT.sc-b6848278-0.sc-d15138e3-0.bHUAuV.kCA-Dbk'
       );
       const pagination = results?.querySelector(':scope > div.sc-d7c48778-0.kYcjQo');
-      const urgentBlocks = [...document.querySelectorAll(".urgent-block")];
       const [urgentBlock] = urgentBlocks;
       urgentBlocks.slice(1).forEach(block => block.remove());
       if (results && pagination && urgentBlock

@@ -351,5 +351,6 @@
     attributes: true,
     attributeFilter: ["src", "data-src"]
   });
+  window.addEventListener("resize", scheduleScan);
   scan().catch(() => {});
 })();
